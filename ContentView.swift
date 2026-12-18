@@ -185,7 +185,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(server.messages, id: \.self) { line in
                         Text(line)
-                            .font(.system(size: 12, design: .monospace))
+                            .font(.system(size: 12, design: .monospaced))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
