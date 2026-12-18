@@ -14,15 +14,52 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2) 安装 xcodegen：用 project.yml 生成 .xcodeproj（解决"没有 Mac 建工程"的问题）
+      # 2) 安装 xcodegen
       - name: Install xcodegen
         run: brew install xcodegen
 
-      # 3) 生成 Xcode 工程
+      # 3) 关键：在仓库根目录自己生成 project.yml，不再依赖你手动上传
+      #    （上次失败就是因为 project.yml 被放进了子文件夹，这里彻底避免）
+      #    sources 用 **/*.swift 递归匹配，swift 文件放根目录或子目录都能找到
+      - name: Generate project.yml
+        run: |
+          cat > project.yml <<'YML'
+          name: SmartCarRemote
+          options:
+            bundleIdPrefix: com.smartcar
+            deploymentTarget:
+              iOS: "15.0"
+          settings:
+            SWIFT_VERSION: "5.0"
+            CODE_SIGNING_ALLOWED: NO
+            CODE_SIGNING_REQUIRED: NO
+            TARGETED_DEVICE_FAMILY: "1,2"
+          targets:
+            SmartCarRemote:
+              type: application
+              platform: iOS
+              deploymentTarget: "15.0"
+              sources:
+                - path: .
+                  includes:
+                    - "**/*.swift"
+              settings:
+                PRODUCT_BUNDLE_IDENTIFIER: com.smartcar.remote
+                GENERATE_INFOPLIST_FILE: YES
+                INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+                INFOPLIST_KEY_CFBundleDisplayName: "小车遥控"
+          YML
+          echo "======== 生成的 project.yml ========"
+          cat project.yml
+          echo "======== 仓库里找到的 swift 文件 ========"
+          find . -name "*.swift" -not -path "./build/*"
+
+      # 4) 用生成的 project.yml 产出 Xcode 工程
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
-      # 4) 编译：针对真机 SDK，关闭签名（产出的 App 未签名，后面用爱思助手签）
+      # 5) 编译：针对真机 SDK，关闭签名（产出的 App 未签名，后面用爱思助手签）
       - name: Build unsigned App
         run: |
           xcodebuild -project SmartCarRemote.xcodeproj \
@@ -35,7 +72,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-      # 5) 把编译出的 .app 手动打包成 IPA（Payload/*.app 再 zip）
+      # 6) 把编译出的 .app 手动打包成 IPA
       - name: Pack IPA
         run: |
           APP_PATH="./build/Build/Products/Release-iphoneos/SmartCarRemote.app"
@@ -49,10 +86,11 @@ jobs:
           zip -qr SmartCarRemote.ipa Payload
           ls -lh SmartCarRemote.ipa
 
-      # 6) 上传 IPA 为 Artifact，跑完去 Actions 页面下载
+      # 7) 上传 IPA 为 Artifact
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: SmartCarRemote-IPA
           path: SmartCarRemote.ipa
           if-no-files-found: error
+
