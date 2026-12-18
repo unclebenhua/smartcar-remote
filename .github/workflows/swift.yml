@@ -1,13 +1,58 @@
 name: Build iOS IPA
-on: push
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:          # 允许在 Actions 页面手动点 Run
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-latest     # GitHub 提供的 macOS 云机器，自带 Xcode
+
     steps:
+      # 1) 拉代码
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Show files
-        run: ls -la
+      # 2) 安装 xcodegen：用 project.yml 生成 .xcodeproj（解决"没有 Mac 建工程"的问题）
+      - name: Install xcodegen
+        run: brew install xcodegen
 
+      # 3) 生成 Xcode 工程
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      # 4) 编译：针对真机 SDK，关闭签名（产出的 App 未签名，后面用爱思助手签）
+      - name: Build unsigned App
+        run: |
+          xcodebuild -project SmartCarRemote.xcodeproj \
+            -scheme SmartCarRemote \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ./build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      # 5) 把编译出的 .app 手动打包成 IPA（Payload/*.app 再 zip）
+      - name: Pack IPA
+        run: |
+          APP_PATH="./build/Build/Products/Release-iphoneos/SmartCarRemote.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: 找不到编译产物 $APP_PATH"
+            find ./build -name "*.app" -maxdepth 8
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr SmartCarRemote.ipa Payload
+          ls -lh SmartCarRemote.ipa
+
+      # 6) 上传 IPA 为 Artifact，跑完去 Actions 页面下载
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartCarRemote-IPA
+          path: SmartCarRemote.ipa
+          if-no-files-found: error
